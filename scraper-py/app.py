@@ -118,6 +118,16 @@ class SelectorReq(BaseModel):
 # ---------------------------------------------------------------------------
 # Fetching
 # ---------------------------------------------------------------------------
+def is_http_url(url: Optional[str]) -> bool:
+    """Only http(s) URLs may be opened in a browser. mailto:/tel:/javascript: links handed to
+    Chromium are passed to the OS, which opens the user's default browser/mail app (e.g. Chrome
+    tabs for mailto:inquiries@... on the daily Quiet Light run)."""
+    try:
+        return urlparse((url or "").strip()).scheme.lower() in ("http", "https")
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _domain(url: str) -> str:
     return (urlparse(url).hostname or "").lower()
 
@@ -151,6 +161,19 @@ def do_fetch(
     started = time.time()
     mode = (mode or "http").lower()
     host = _domain(url)
+    if not is_http_url(url):
+        log.warning("skipping non-http url=%s mode=%s", url, mode)
+        return {
+            "url": url,
+            "final_url": url,
+            "status": 0,
+            "html": "",
+            "blocked": False,
+            "block_reason": None,
+            "error": f"skipped non-http URL scheme: {url[:200]}",
+            "elapsed_ms": int((time.time() - started) * 1000),
+            "mode": mode,
+        }
     try:
         if mode == "http":
             kwargs: dict[str, Any] = {
@@ -964,6 +987,8 @@ def discover(req: DiscoverReq):
             if not href:
                 continue
             absu = urljoin(base, href.strip()).split("#")[0]
+            if not is_http_url(absu):
+                continue
             if link_regex and not link_regex.search(absu):
                 continue
             if url_pattern and not url_pattern.search(absu):
@@ -1012,7 +1037,10 @@ def discover(req: DiscoverReq):
                 href = (nxt[0].attrib or {}).get("href") if nxt else None
                 if not href:
                     break
-                current = urljoin(f["final_url"], href)
+                nxt_url = urljoin(f["final_url"], href)
+                if not is_http_url(nxt_url):
+                    break
+                current = nxt_url
             else:
                 break
 

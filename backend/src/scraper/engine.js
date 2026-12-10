@@ -170,6 +170,10 @@ export async function executeRun(run) {
       if (d.errors?.length && !urls.length) throw new Error(`discovery failed: ${d.errors[0]}`);
     }
     if (options.limit) urls = urls.slice(0, Number(options.limit));
+    // Never hand mailto:/tel:/javascript: links to the browser sidecar (the OS opens them in the user's browser).
+    const beforeSchemeFilter = urls.length;
+    urls = urls.filter((u) => /^https?:\/\//i.test(String(u || '').trim()));
+    if (urls.length !== beforeSchemeFilter) logger.log('dropped non-http URLs', { dropped: beforeSchemeFilter - urls.length });
     counters.discovered = urls.length;
     await updateRun(run.id, { discovered: counters.discovered }, { log: logger.text() });
     if (!urls.length) { finalStatus = 'failed'; throw new Error('no listing URLs discovered'); }
